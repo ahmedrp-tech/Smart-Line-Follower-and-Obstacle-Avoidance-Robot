@@ -181,12 +181,10 @@ Copy code
 
 ---
 
-## 📸 Media (User Can Add Images)
+## 📸 Media 
 
-Example recommended media:
-- `/media/robot_full.jpg`
-- `/media/robot_chassis.jpg`
-- `/media/line_follow_demo.mp4`
+![WhatsApp Image 2026-02-01 at 9 32 36 PM](https://github.com/user-attachments/assets/10f3733f-88ff-4021-a9bb-3b592368a546)
+
 
 ---
 
