@@ -1,216 +1,56 @@
-# 🤖 Autonomous Smart Robot Car (ESP32)
+# Smart robot car: line following, obstacle avoidance and cliff detection
 
-## 📌 Overview
-This project is an **autonomous smart robot car** built using an **ESP32 microcontroller**, designed to operate in two main modes:
-- **Manual Mode:** Fully controlled via Bluetooth using the **Bluetooth RC Controller** mobile application.
-- **Auto Mode (Self-Driving):** Capable of **line following**, **obstacle avoidance**, and **cliff/edge detection** to prevent falling off elevated surfaces.
+An ESP32 robot car with two modes: an automatic mode that follows a black line, stops for obstacles and refuses to drive off a table edge, and a Bluetooth manual mode driven from a phone. Sensor priority is fixed in the control task: cliff first, then obstacle, then line following or manual driving.
 
-The system combines **embedded control**, **sensor fusion**, and **RTOS-based multitasking** for smooth and reliable robot behavior.
+Built for an embedded systems course; the wiring and hardware notes are in `Smart Robot Car.pdf`.
 
----
+## Hardware
 
-## 🧠 Key Features
+| Part | Role |
+| --- | --- |
+| ESP32 dev board | Control, PWM generation, Bluetooth Classic serial |
+| L298N-style dual H-bridge | Left and right motor channels (ENA 13, ENB 25, IN1 14, IN2 12, IN3 27, IN4 26) |
+| 3 x IR reflectance sensors | Line following: left 34, centre 32, right 35 |
+| 2 x IR cliff sensors | Table-edge detection: left 33, right 39 |
+| HC-SR04 ultrasonic | Distance to obstacle: trigger 5, echo 4 |
+| 2 x DC gear motors | Differential drive |
 
-### 🎮 Manual (Bluetooth) Mode
-- Control robot direction: Forward / Backward / Left / Right
-- Soft directional steering
-- Adjustable speed control (0–255)
-- Based on commands received from **Bluetooth RC Controller**
+Motor speed comes from LEDC PWM at 1 kHz with 8-bit resolution on channels 0 and 1.
 
-### 🤖 Autonomous Mode
-- **Line Following** via 3 IR reflective sensors
-- **Obstacle Avoidance** using ultrasonic distance sensing
-- **Cliff/Edge Detection** using downward IR sensors
-- Priority-based behavior (Safety > Obstacle > Line)
-- Real-time motor adjustments based on sensor feedback
+## How the control loop works
 
-### 🛡 Safety Systems
-- Edge detection prevents falling off tables
-- Ultrasonic detection prevents collisions
-- Motor control halts when signals are inconsistent
-- Software failsafe switch between modes
+The firmware runs FreeRTOS with two pinned tasks instead of one blocking `loop()`:
 
----
+- `TaskBT` on core 0 reads Bluetooth commands and only updates shared control flags, so a slow serial read never delays motor control.
+- `TaskControl` on core 1 runs the decision order every 20 ms: cliff, obstacle, then auto or manual, then motor output.
 
-## 📲 Mobile Application
+Behaviour:
 
-The robot uses the **Bluetooth RC Controller** mobile app to:
-- Send directional commands (`F`, `B`, `L`, `R`, `G`, `I`, `S`)
-- Adjust speed using 0-9 digits
-- Toggle autonomous mode using:
-  - `X` → Enable Auto Mode
-  - `x` → Disable Auto Mode
+- **Cliff.** Either cliff sensor reading LOW (no reflection) means the floor is missing: stop, back up, turn away.
+- **Obstacle.** Ultrasonic distance under 25 cm triggers a stop and a turn; a failed echo returns 999 and is treated as clear.
+- **Line following.** Three sensors: centre on line drives straight, line under the left or right sensor spins that way, all three on line drives straight through an intersection, no line at all stops the car.
+- **Manual.** `SerialBT` takes single-character commands for forward, back, left, right, spin and stop.
+- **Bluetooth.** The device advertises as `ESP32_Pro_Robot`.
 
-**App Name:** Bluetooth RC Controller  
-**Platform:** Android  
-**Connection:** Classic Bluetooth SPP (Serial)  
+Sensor polarity is documented in the source: line sensors read LOW on black, cliff sensors read LOW when no floor is detected. If your modules are inverted, `isCliffLeft`, `isCliffRight` and `lineFollowerLogic` are the places to change.
 
----
+## Build and flash
 
-## 🧱 Hardware Components
+1. Arduino IDE with the ESP32 board package. The code uses `BluetoothSerial`, so it needs the classic ESP32 Arduino core rather than a C3/S3-only build.
+2. Open `Code Robot Car.c`, select the board and port.
+3. Upload; the serial monitor runs at 115200 baud.
+4. Pair the phone with `ESP32_Pro_Robot` and send characters to drive it manually.
 
-| Component | Description |
-|---|---|
-| **ESP32 Dev Board** | Main MCU, handles BT + PWM + RTOS |
-| **L298N Motor Driver** | Drives two DC motors with direction control |
-| **2× DC Motors + Wheels** | Robot drivetrain |
-| **Ultrasonic Sensor (HC-SR04)** | Obstacle distance measurement |
-| **3× Line IR Sensors (Digital)** | Line detection (Left, Center, Right) |
-| **2× Cliff IR Sensors (Digital)** | Edge detection (Left & Right) |
-| **Lithium Battery Pack** | Power supply |
-| **Chassis** | Mechanical structure |
+## Files
 
----
+| File | Contents |
+| --- | --- |
+| `Code Robot Car.c` | Complete firmware: motor driver, sensor reads, line follower, two FreeRTOS tasks |
+| `Smart Robot Car.pdf` | Project report: hardware, wiring, tests |
+| `ROBOT Car.png` | Photo of the assembled car |
 
-## 🧩 Pin Mapping (ESP32)
+## Limits
 
-| Function | Pin |
-|---|---|
-| ENA (PWM Left Motor) | 13 |
-| ENB (PWM Right Motor) | 25 |
-| IN1 | 14 |
-| IN2 | 12 |
-| IN3 | 27 |
-| IN4 | 26 |
-| Ultrasonic TRIG | 5 |
-| Ultrasonic ECHO | 4 |
-| Line Sensor Left | 34 |
-| Line Sensor Center | 32 |
-| Line Sensor Right | 35 |
-| Cliff Sensor Left | 33 |
-| Cliff Sensor Right | 39 |
-
----
-
-## 🧮 Control Logic & Behavior
-
-### 💡 **Priority System**
-The robot follows a strict control priority:
-1. **Cliff Detection** → Reverse + Turn (highest priority)
-2. **Obstacle Detection** → Reverse + Turn
-3. **Autonomous Line Following**
-4. **Manual Bluetooth Control**
-
-### 🧠 **Line Following Logic**
-- Center on line → Move forward
-- Line on left → Spin left
-- Line on right → Spin right
-- All sensors LOW (intersection) → Straight
-- No line → Halt
-
-### ⚠ **Obstacle Avoidance Logic**
-If `distance < threshold (25cm)`:
-- Stop → Reverse → Turn → Continue
-
----
-
-## 🎛 Software Architecture
-
-### 🧵 Multithreading (FreeRTOS)
-Uses **two main RTOS tasks**:
-
-#### `TaskBT`
-- Reads Bluetooth commands
-- Updates speed and mode states
-
-#### `TaskControl`
-- Executes main robot logic:
-  - Cliff detection
-  - Obstacle avoidance
-  - Line following
-  - Manual control
-
-### 🧪 Sensor Fusion
-Combines data from:
-- Digital IR sensors
-- Ultrasonic ranging
-- Bluetooth commands
-
-### 🧩 Motor Control
-Uses `ledcWrite()` for PWM speed control:
-- Supports 8-bit resolution
-- Smooth acceleration & deceleration
-
----
-
-## 🔌 Mode Switching
-
-| Command | Action |
-|---|---|
-| `X` | Enable Autonomous Mode |
-| `x` | Disable Autonomous Mode |
-| `F` | Forward |
-| `B` | Backward |
-| `L` | Spin Left |
-| `R` | Spin Right |
-| `G` | Soft Left |
-| `I` | Soft Right |
-| `0-9` | Speed Levels |
-| `q` | Max Speed |
-| `S` | Stop |
-
----
-
-## 🧪 Testing & Results
-
-The robot was tested on:
-- White table surfaces (cliff detection)
-- Black/white line tracks (line following)
-- Obstacle course with static objects
-- Manual mode using Bluetooth app
-
-### Verified Behaviors:
-✔ No falling off edges  
-✔ Avoids collision with obstacles  
-✔ Smooth line following  
-✔ Responsive manual control  
-✔ Stable Bluetooth communication  
-✔ Clean mode switching  
-
----
-
-## 📁 Repository Contents
-
-/media/ -> Robot images & demo footage
-/docs/ -> PDFs (Chassis, Wiring, Code Documentation)
-/src/ -> Source code (Arduino C++)
-README.md -> Project documentation
-
-yaml
-Copy code
-
----
-
-## 📸 Media 
-
-![WhatsApp Image 2026-02-01 at 9 32 36 PM](https://github.com/user-attachments/assets/10f3733f-88ff-4021-a9bb-3b592368a546)
-
-
----
-
-## 🚀 Future Improvements
-
-Suggested upgrades include:
-- PID-based line following
-- IMU-based navigation (Gyroscope + Accelerometer)
-- WiFi remote control using Web UI
-- MQTT or ROS integration
-- LiDAR or TOF sensors for better SLAM
-- SD card logging for telemetry
-- Battery management system (BMS)
-- RGB LED status indicators
-
----
-
-## 🧑‍💻 Author
-
-**Name:** Ahmed Sameh Ibrahim
-**Role:** Embedded Developer / Robotics Enthusiast  
-**Platform:** ESP32 + FreeRTOS + Bluetooth  
-**Year:** 2024/2025  
-
----
-
-## 📄 License
-
-This project is distributed for **educational and research purposes**.
+- Line following is bang-bang control over three discrete sensors, not PID: it holds a line but does not smooth out at speed.
+- Thresholds are compile-time constants (`stopDistance`, PWM levels), not tunable at runtime.
+- The ultrasonic sensor is read synchronously with a 20 ms timeout inside the control task.
