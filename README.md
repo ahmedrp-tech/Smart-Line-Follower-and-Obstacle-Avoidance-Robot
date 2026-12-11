@@ -22,7 +22,7 @@ Motor speed comes from LEDC PWM at 1 kHz with 8-bit resolution on channels 0 and
 The firmware runs FreeRTOS with two pinned tasks instead of one blocking `loop()`:
 
 - `TaskBT` on core 0 reads Bluetooth commands and only updates shared control flags, so a slow serial read never delays motor control.
-- `TaskControl` on core 1 runs the decision order every 20 ms: cliff, obstacle, then auto or manual, then motor output.
+- `TaskControl` on core 1 decides in a fixed order on every pass: cliff, obstacle, then auto or manual, then motor output, with a 20 ms delay at the end of the loop.
 
 Behaviour:
 
